@@ -1,0 +1,1104 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EduGenius | AI শিক্ষা सहायक</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts: Inter and Hind Siliguri -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Material Icons -->
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet" />
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc; /* Tailwind's gray-50 */
+            color: #1f2937; /* Tailwind's gray-800 */
+        }
+        .font-hind {
+            font-family: 'Hind Siliguri', sans-serif;
+        }
+        .loader {
+            border: 4px solid #e5e7eb; /* gray-200 */
+            border-top: 4px solid #3b82f6; /* blue-500 */
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .custom-scrollbar::-webkit-scrollbar { width: 8px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f5f9; /* gray-100 */ }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #94a3b8; /* gray-400 */ border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #64748b; /* gray-500 */ }
+        .drop-zone-active { border-color: #3b82f6; background-color: #eff6ff; }
+        .page-preview.selected { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.4); }
+        .form-radio {
+            -webkit-appearance: none; -moz-appearance: none; appearance: none;
+            border-radius: 50%; width: 1.25em; height: 1.25em;
+            border: 2px solid #d1d5db;
+            transition: all 0.2s;
+        }
+        .form-radio:checked {
+            border-color: #3b82f6;
+            background-color: #3b82f6;
+            background-image: url("data:image/svg+xml,%3csvg viewBox='0 0 16 16' fill='white' xmlns='http://www.w3.org/2000/svg'%3e%3ccircle cx='8' cy='8' r='3'/%3e%3c/svg%3e");
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <!-- React and ReactDOM -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- PDF.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Firebase SDKs (as ES Module) -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, collection, addDoc, onSnapshot, query } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        
+        window.firebaseSDK = {
+            initializeApp,
+            getAuth,
+            signInAnonymously,
+            signInWithCustomToken,
+            onAuthStateChanged,
+            getFirestore,
+            doc,
+            getDoc,
+            setDoc,
+            collection,
+            addDoc,
+            onSnapshot,
+            query
+        };
+    </script>
+
+    <!-- Main React Application Logic -->
+    <script type="text/babel" data-type="module">
+        const { useState, useEffect, useRef, useCallback } = React;
+        const {
+            initializeApp, getAuth, signInAnonymously,
+            signInWithCustomToken, onAuthStateChanged, getFirestore,
+            doc, getDoc, collection, addDoc, setDoc, onSnapshot, query
+        } = window.firebaseSDK;
+
+        // Gemini API Key is removed for security. The environment will provide it.
+        const apiKey = "AIzaSyDUtwd9_ShUPAAfsw-0Ef3XNyYmIrO-7Vw";
+
+        // ######################################################################
+        // # Reusable UI Components & Helpers
+        // ######################################################################
+        const Icon = ({ name, className }) => <span className={`material-symbols-outlined ${className}`}>{name}</span>;
+
+        const LoadingOverlay = ({ message, progress }) => (
+            <div className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
+                <div className="bg-white p-6 rounded-lg shadow-xl w-full max-w-md text-center">
+                    <div className="flex items-center justify-center">
+                        <div className="loader mr-4"></div>
+                        <span className="text-lg font-medium text-gray-800">{message}</span>
+                    </div>
+                    {progress > 0 && (
+                        <div className="w-full bg-gray-200 rounded-full h-2.5 mt-4">
+                            <div className="bg-blue-600 h-2.5 rounded-full transition-all duration-300" style={{ width: `${progress}%` }}></div>
+                        </div>
+                    )}
+                </div>
+            </div>
+        );
+
+        const MessageBox = ({ message, type, onDismiss }) => {
+            if (!message) return null;
+            const typeClasses = {
+                info: 'bg-blue-500', success: 'bg-green-500',
+                warning: 'bg-yellow-500 text-black', error: 'bg-red-500',
+            };
+            return (
+                <div className={`fixed top-5 right-5 z-50 flex items-center p-4 rounded-lg shadow-lg text-white ${typeClasses[type]}`}>
+                    <span className="flex-grow">{message}</span>
+                    <button onClick={onDismiss} className="ml-4 font-bold text-xl">&times;</button>
+                </div>
+            );
+        };
+
+        async function callGeminiAPI(payload, isMultimodal = false) {
+            const maxRetries = 5;
+            let delay = 1000;
+            const model = isMultimodal ? 'gemini-2.5-flash-preview-05-20' : 'gemini-2.5-flash-preview-05-20';
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (response.status === 429 || response.status >= 500) {
+                        console.log(`API call failed with status ${response.status}. Retrying in ${delay}ms...`);
+                        await new Promise(res => setTimeout(res, delay));
+                        delay *= 2;
+                        continue;
+                    }
+
+                    if (!response.ok) {
+                        const errorBody = await response.json();
+                        throw new Error(`API Error: ${errorBody.error?.message || response.statusText}`);
+                    }
+                    const result = await response.json();
+                    const content = result.candidates?.[0]?.content?.parts?.[0]?.text;
+                    if (content) return content;
+
+                    let errorMessage = "AI response format is unexpected.";
+                    if (result.promptFeedback?.blockReason) {
+                        errorMessage = `Request blocked: ${result.promptFeedback.blockReason}.`;
+                    }
+                    throw new Error(errorMessage);
+                } catch (error) {
+                    if (i === maxRetries - 1) {
+                        console.error("Gemini API call failed after multiple retries:", error);
+                        throw error;
+                    }
+                }
+            }
+            throw new Error("API call failed after multiple retries.");
+        }
+        
+        // ######################################################################
+        // # Component: QuestionDisplay
+        // ######################################################################
+        const QuestionDisplay = ({
+            questions, currentQuestionIndex, displayMode, setDisplayMode,
+            userAnswer, setUserAnswer, userAnswersCQ, handleCQAnswerChange,
+            allUserAnswers, handleAllAnswersChange, allResults, resetAllAnswers, handleSubmitAllAnswers,
+            feedbackMessage, detailedFeedback, revealedAnswers,
+            isLoading, handleCheckAnswer, handleSpeakQuestion, isSpeaking,
+            handlePreviousQuestion, handleNextQuestion, 
+            generatedShareId, timeLeft, showMessage
+        }) => {
+            const cqOrder = ['ka', 'kha', 'ga', 'gha'];
+            const cqLabels = { en: { ka: 'a', kha: 'b', ga: 'c', gha: 'd' }, bn: { ka: 'ক', kha: 'খ', ga: 'গ', gha: 'ঘ' } };
+            const mcqLabels = { en: ['A', 'B', 'C', 'D'], bn: ['ক', 'খ', 'গ', 'ঘ'] };
+            const q = questions[currentQuestionIndex];
+
+            const formatTime = (seconds) => {
+                if (seconds === null || seconds < 0) return null;
+                const minutes = Math.floor(seconds / 60);
+                const secs = seconds % 60;
+                return `${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+            };
+        
+            const formattedTime = formatTime(timeLeft);
+            const timeColor = timeLeft !== null && timeLeft <= 60 ? 'text-red-500' : 'text-gray-800';
+            
+            const copyToClipboard = (text) => {
+                const textArea = document.createElement("textarea");
+                textArea.value = text;
+                document.body.appendChild(textArea);
+                textArea.select();
+                try {
+                    document.execCommand('copy');
+                } catch (err) {
+                    console.error('Failed to copy text: ', err);
+                }
+                document.body.removeChild(textArea);
+            };
+
+            const renderOneByOne = () => {
+                if (!q) return null;
+                return (
+                    <div>
+                        <div className="bg-gray-50 p-4 md:p-6 rounded-lg shadow-inner">
+                            {q.type === 'creative_question' ? (
+                                <>
+                                    <h3 className="font-semibold text-lg mb-2 text-gray-800">উদ্দীপক</h3>
+                                    <p className="bg-white p-4 rounded border mb-4 whitespace-pre-wrap">{q.uddipok}</p>
+                                    {q.questions && typeof q.questions === 'object' ? cqOrder.map(key => (
+                                        q.questions[key] && (
+                                            <div key={key} className="mb-4">
+                                                <label className="block font-semibold text-gray-700 mb-1">{`(${cqLabels[q.language || 'bn'][key]}) ${q.questions[key]}`}</label>
+                                                <textarea className="w-full p-2 border rounded-lg" rows="3" value={userAnswersCQ[key]} onChange={(e) => handleCQAnswerChange(key, e.target.value)} disabled={!!revealedAnswers}></textarea>
+                                                {revealedAnswers?.[key] && (<div className="mt-2 p-3 bg-green-100 text-green-800 rounded-lg"><strong className="font-semibold">Ideal Answer:</strong> <span className="whitespace-pre-wrap">{revealedAnswers[key]}</span></div>)}
+                                            </div>
+                                        )
+                                    )) : <p className="text-red-500">ত্রুটি: এই প্রশ্নের ডেটা অসম্পূর্ণ।</p>}
+                                </>
+                            ) : (
+                                <>
+                                    <p className="text-lg font-medium text-gray-800 mb-4">{q.question}</p>
+                                    {q.type === 'mcq' && q.options && q.options.map((option, optIndex) => (
+                                        <div key={optIndex} className="flex items-center mb-3">
+                                            <input type="radio" id={`option-${optIndex}`} name="mcq-option" value={option} checked={userAnswer === option} onChange={(e) => setUserAnswer(e.target.value)} className="form-radio" disabled={!!revealedAnswers} />
+                                            <label htmlFor={`option-${optIndex}`} className="ml-3 text-gray-700">{`(${mcqLabels[q.language || 'bn'][optIndex]}) ${option}`}</label>
+                                        </div>
+                                    ))}
+                                    {q.type === 'short_answer' && (<textarea className="w-full p-3 border rounded-lg" rows="4" value={userAnswer} onChange={(e) => setUserAnswer(e.target.value)} disabled={!!revealedAnswers}></textarea>)}
+                                    
+                                    {feedbackMessage && (<p className={`mt-4 p-3 rounded-md text-center font-semibold ${feedbackMessage.includes('Correct') ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>{feedbackMessage}</p>)}
+                                    {detailedFeedback && (<p className="mt-2 text-sm p-3 bg-gray-100 rounded-lg">{detailedFeedback}</p>)}
+                                    {revealedAnswers?.answer && (<div className="mt-2 p-3 bg-blue-100 text-blue-800 rounded-lg"><strong>Correct Answer:</strong> {revealedAnswers.answer}</div>)}
+                                </>
+                            )}
+                        </div>
+                        <div className="flex flex-col sm:flex-row gap-3 mt-4">
+                            <button onClick={() => handleSpeakQuestion(q.uddipok || q.question)} className="flex-1 bg-purple-500 hover:bg-purple-600 text-white font-bold py-2 px-4 rounded-lg flex items-center justify-center" disabled={isSpeaking}><Icon name="volume_up" className="mr-2"/>{isSpeaking ? 'Speaking...' : 'Speak'}</button>
+                            <button onClick={handleCheckAnswer} className="flex-1 bg-green-500 hover:bg-green-600 text-white font-bold py-2 px-4 rounded-lg flex items-center justify-center" disabled={isLoading || !!revealedAnswers}><Icon name="task_alt" className="mr-2"/>Check</button>
+                        </div>
+                        <div className="flex justify-between mt-6">
+                            <button onClick={handlePreviousQuestion} className="bg-gray-300 hover:bg-gray-400 text-gray-800 font-bold py-2 px-6 rounded-lg" disabled={currentQuestionIndex === 0}>Previous</button>
+                            <button onClick={handleNextQuestion} className="bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-6 rounded-lg" disabled={currentQuestionIndex === questions.length - 1}>Next</button>
+                        </div>
+                    </div>
+                );
+            };
+            
+            const renderAllAtOnce = () => {
+                return (
+                    <div>
+                        {!allResults ? (
+                            <>
+                                {questions.map((q, index) => (
+                                    <div key={q.id || index} className="bg-gray-50 p-6 rounded-lg shadow-inner border mb-4">
+                                        <h3 className="font-bold text-gray-800 mb-2">প্রশ্ন {index + 1}</h3>
+                                        {q.type === 'creative_question' ? (
+                                            <>
+                                                <p className="bg-white p-3 rounded border mb-3 whitespace-pre-wrap">{q.uddipok}</p>
+                                                {q.questions && typeof q.questions === 'object' ? cqOrder.map(key => (
+                                                    q.questions[key] && 
+                                                    <div key={key} className="mb-3">
+                                                        <p className="font-medium mb-1">{`(${cqLabels[q.language || 'bn'][key]}) ${q.questions[key]}`}</p>
+                                                        <textarea className="w-full p-2 border rounded-lg" rows="2" value={allUserAnswers[index]?.[key] || ''} onChange={(e) => handleAllAnswersChange(index, key, e.target.value)}></textarea>
+                                                    </div>
+                                                )) : <p className="text-red-500">ত্রুটি: এই প্রশ্নের ডেটা অসম্পূর্ণ।</p>}
+                                            </>
+                                        ) : (
+                                            <>
+                                                <p className="text-lg font-medium mb-4">{q.question}</p>
+                                                {q.type === 'mcq' && q.options && q.options.map((option, optIndex) => (
+                                                    <div key={optIndex} className="flex items-center mb-3">
+                                                        <input type="radio" id={`q-${index}-option-${optIndex}`} name={`mcq-option-${index}`} value={option} checked={allUserAnswers[index] === option} onChange={(e) => handleAllAnswersChange(index, null, e.target.value)} className="form-radio" />
+                                                        <label htmlFor={`q-${index}-option-${optIndex}`} className="ml-3">{`(${mcqLabels[q.language || 'bn'][optIndex]}) ${option}`}</label>
+                                                    </div>
+                                                ))}
+                                                {q.type === 'short_answer' && <textarea className="w-full p-3 border rounded-lg" rows="3" value={allUserAnswers[index] || ''} onChange={(e) => handleAllAnswersChange(index, null, e.target.value)}></textarea>}
+                                            </>
+                                        )}
+                                    </div>
+                                ))}
+                                <button onClick={handleSubmitAllAnswers} className="w-full mt-4 bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded-lg">Submit All Answers</button>
+                            </>
+                        ) : (
+                            <>
+                                <div className="text-center bg-blue-100 p-4 rounded-lg mb-6">
+                                    <h3 className="text-2xl font-bold text-blue-800">Results</h3>
+                                    <p className="text-lg font-semibold">You scored {allResults.score} out of {allResults.total}</p>
+                                </div>
+                                {questions.map((q, index) => {
+                                    const result = allResults.results[index];
+                                    const isCreative = q.type === 'creative_question';
+                                    return (
+                                        <div key={q.id || index} className={`p-6 rounded-lg shadow-md mb-4 border-2 ${isCreative ? 'border-gray-300' : result.isCorrect ? 'border-green-500' : 'border-red-500'}`}>
+                                            <h3 className="font-bold flex justify-between items-center"><span>Question {index + 1}</span> {!isCreative && (result.isCorrect ? <span className="text-green-600">Correct</span> : <span className="text-red-600">Incorrect</span>)}</h3>
+                                            {isCreative ? (
+                                                q.questions && typeof q.questions === 'object' ? Object.keys(q.questions).map(key => (
+                                                    <div key={key} className="mt-2">
+                                                        <p className="font-medium">{q.questions[key]}</p>
+                                                        <p className="text-sm bg-yellow-50 p-2 rounded"><strong>Your Answer:</strong> {result.userAnswer?.[key] || 'Not answered'}</p>
+                                                        <p className="text-sm bg-green-50 p-2 rounded mt-1"><strong>Ideal Answer:</strong> {q.answers?.[key] || 'N/A'}</p>
+                                                    </div>
+                                                )) : <p className="text-red-500">ত্রুটি: এই প্রশ্নের ডেটা অসম্পূর্ণ।</p>
+                                            ) : (
+                                                <>
+                                                    <p className="font-medium mt-2">{q.question}</p>
+                                                    <p className="text-sm bg-yellow-50 p-2 rounded"><strong>Your Answer:</strong> {result.userAnswer || 'Not answered'}</p>
+                                                    <p className="text-sm bg-green-50 p-2 rounded mt-1"><strong>Correct Answer:</strong> {q.correctAnswer || q.answer}</p>
+                                                </>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                                <button onClick={resetAllAnswers} className="w-full mt-4 bg-gray-500 hover:bg-gray-600 text-white font-bold py-3 px-4 rounded-lg">Try Again</button>
+                            </>
+                        )}
+                    </div>
+                );
+            };
+
+            return (
+                <div className="mt-8">
+                    {/* Share Section - ID is now generated automatically */}
+                    <div className="bg-indigo-50 border-l-4 border-indigo-500 p-4 rounded-r-lg mb-6 shadow-md">
+                        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                            <div>
+                                <h4 className="font-bold text-indigo-800 text-lg font-hind">আপনার কুইজ শেয়ার করুন</h4>
+                                <p className="text-sm text-indigo-700 font-hind">প্রশ্ন তৈরি হওয়ার পর শেয়ার আইডি নিচে দেখানো হবে।</p>
+                            </div>
+                        </div>
+                        {generatedShareId && (
+                            <div className="mt-3 bg-white p-3 rounded-lg flex items-center justify-between border">
+                                <p className="text-gray-700 font-hind">
+                                    <span className="font-semibold">শেয়ার আইডি:</span>
+                                    <code className="ml-2 bg-gray-200 p-1 rounded font-mono text-lg">{generatedShareId}</code>
+                                </p>
+                                <button onClick={() => { copyToClipboard(generatedShareId); showMessage('ID Copied to clipboard!', 'success'); }} className="text-gray-500 hover:text-gray-800 p-2 rounded-full hover:bg-gray-100">
+                                    <Icon name="content_copy"/>
+                                </button>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="flex justify-between items-center mb-4 flex-wrap gap-4">
+                        <div className="flex items-center gap-4">
+                            <h2 className="text-2xl font-bold text-gray-800">আপনার প্রশ্নাবলী</h2>
+                            {formattedTime && (
+                                <div className={`text-2xl font-bold font-mono p-2 rounded-lg bg-gray-100 border ${timeColor}`}>
+                                    <Icon name="timer" className="align-middle mr-1"/>
+                                    {formattedTime}
+                                </div>
+                            )}
+                        </div>
+                         <div className="flex items-center">
+                            <label htmlFor="displayModeSelect" className="text-sm font-medium mr-2">View:</label>
+                            <select id="displayModeSelect" value={displayMode} onChange={(e) => setDisplayMode(e.target.value)} className="p-2 border rounded-lg bg-white">
+                                <option value="one_by_one">One by One</option>
+                                <option value="all_at_once">Practice Mode</option>
+                            </select>
+                        </div>
+                    </div>
+                    {displayMode === 'one_by_one' ? renderOneByOne() : renderAllAtOnce()}
+                </div>
+            );
+        };
+        
+        // ######################################################################
+        // # Component: Leaderboard
+        // ######################################################################
+        const Leaderboard = ({ db, quizId }) => {
+            const [attempts, setAttempts] = useState([]);
+            const [isLoading, setIsLoading] = useState(true);
+
+            useEffect(() => {
+                if (!db || !quizId) return;
+
+                const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+                const attemptsCollectionRef = collection(db, `artifacts/${appId}/public/data/quizzes/${quizId}/attempts`);
+                
+                const q = query(attemptsCollectionRef);
+
+                const unsubscribe = onSnapshot(q, (querySnapshot) => {
+                    const attemptsData = [];
+                    querySnapshot.forEach((doc) => {
+                        attemptsData.push({ id: doc.id, ...doc.data() });
+                    });
+                    
+                    attemptsData.sort((a, b) => {
+                        if (b.score !== a.score) {
+                            return b.score - a.score;
+                        }
+                        return a.name.localeCompare(b.name);
+                    });
+                    setAttempts(attemptsData);
+                    setIsLoading(false);
+                }, (error) => {
+                    console.error("Error fetching leaderboard:", error);
+                    setIsLoading(false);
+                });
+
+                return () => unsubscribe();
+            }, [db, quizId]);
+
+            if (isLoading) {
+                return (
+                    <div className="mt-8 p-6 bg-white rounded-xl shadow-lg border">
+                        <h3 className="text-2xl font-bold text-center mb-4 font-hind">লিডারবোর্ড</h3>
+                        <div className="flex justify-center"><div className="loader"></div></div>
+                    </div>
+                );
+            }
+            
+            return (
+                <div className="mt-8 p-6 bg-white rounded-xl shadow-lg border font-hind">
+                    <h3 className="text-2xl font-bold text-center mb-4">লিডারবোর্ড</h3>
+                    {attempts.length === 0 ? (
+                        <p className="text-center text-gray-500">এখনো কেউ এই কুইজটি সম্পন্ন করেনি।</p>
+                    ) : (
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-left table-auto">
+                                <thead className="bg-gray-100">
+                                    <tr>
+                                        <th className="p-3 font-semibold">Rank</th>
+                                        <th className="p-3 font-semibold">Name</th>
+                                        <th className="p-3 font-semibold">Score</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {attempts.map((attempt, index) => (
+                                        <tr key={attempt.id} className="border-b hover:bg-gray-50">
+                                            <td className="p-3 font-bold">{index + 1}</td>
+                                            <td className="p-3">{attempt.name}</td>
+                                            <td className="p-3">{attempt.score} / {attempt.total}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        // ######################################################################
+        // # Component: Question Generator
+        // ######################################################################
+        const QuestionGenerator = ({ db, userId }) => {
+            const [inputText, setInputText] = useState('');
+            const [questions, setQuestions] = useState([]);
+            const [isLoading, setIsLoading] = useState(false);
+            const [loadingMessage, setLoadingMessage] = useState('');
+            const [progress, setProgress] = useState(0);
+            const [message, setMessage] = useState({ text: '', type: 'info' });
+            
+            // Settings and State
+            const [questionType, setQuestionType] = useState('short_answer');
+            const [numberOfQuestions, setNumberOfQuestions] = useState(5);
+            const [outputLanguage, setOutputLanguage] = useState('bn');
+            const [displayMode, setDisplayMode] = useState('one_by_one');
+            
+            // File Upload State
+            const [uploadMode, setUploadMode] = useState('none');
+            const [uploadedFile, setUploadedFile] = useState(null);
+            const [pdfDoc, setPdfDoc] = useState(null);
+            const [pdfMetadata, setPdfMetadata] = useState(null);
+            const [pdfPagePreviews, setPdfPagePreviews] = useState([]);
+            const [selectedPages, setSelectedPages] = useState({});
+            const [imagePreviewUrl, setImagePreviewUrl] = useState('');
+
+            // Sharing and Leaderboard State
+            const [shareIdInput, setShareIdInput] = useState('');
+            const [generatedShareId, setGeneratedShareId] = useState('');
+            const [playerName, setPlayerName] = useState('');
+            const [isSharedQuiz, setIsSharedQuiz] = useState(false);
+            const [activeQuizId, setActiveQuizId] = useState(null);
+
+            // Timer State
+            const [timeLeft, setTimeLeft] = useState(null);
+            const timerRef = useRef(null);
+
+            // Interactive Q&A State
+            const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
+            const [userAnswer, setUserAnswer] = useState('');
+            const [userAnswersCQ, setUserAnswersCQ] = useState({ ka: '', kha: '', ga: '', gha: '' });
+            const [feedbackMessage, setFeedbackMessage] = useState('');
+            const [detailedFeedback, setDetailedFeedback] = useState('');
+            const [revealedAnswers, setRevealedAnswers] = useState(null);
+            const [isSpeaking, setIsSpeaking] = useState(false);
+            const [allUserAnswers, setAllUserAnswers] = useState({});
+            const [allResults, setAllResults] = useState(null);
+
+            const synthRef = useRef(window.speechSynthesis);
+
+            const showMessage = (text, type = 'info', duration = 4000) => {
+                setMessage({ text, type });
+                setTimeout(() => setMessage({ text: '', type: 'info' }), duration);
+            };
+
+            const saveAttemptToLeaderboard = async (score, total) => {
+                if (!db || !activeQuizId || !playerName.trim() || !userId) {
+                    console.error("Cannot save to leaderboard: Missing data", { db, activeQuizId, playerName, userId });
+                    return;
+                }
+                try {
+                    const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+                    const attemptsCollectionRef = collection(db, `artifacts/${appId}/public/data/quizzes/${activeQuizId}/attempts`);
+                    await addDoc(attemptsCollectionRef, {
+                        name: playerName.trim(),
+                        score,
+                        total,
+                        submittedAt: new Date().toISOString(),
+                        userId: userId 
+                    });
+                    showMessage("Your score has been saved to the leaderboard!", "success");
+                } catch (error) {
+                    console.error("Error saving attempt:", error);
+                    showMessage("Could not save your score to the leaderboard.", "error");
+                }
+            };
+            
+            const handleSubmitAllAnswers = useCallback(() => {
+                let score = 0;
+                const results = questions.map((q, index) => {
+                    const userAnswer = allUserAnswers[index];
+                    let isCorrect = false;
+                    if (q.type === 'mcq' || q.type === 'short_answer') {
+                        const correctAnswer = (q.correctAnswer || q.answer)?.trim().toLowerCase();
+                        isCorrect = userAnswer?.trim().toLowerCase() === correctAnswer;
+                    }
+                    if (isCorrect) score++;
+                    return { userAnswer, isCorrect };
+                });
+                const gradableQuestions = questions.filter(q => q.type !== 'creative_question').length;
+                setAllResults({ score, total: gradableQuestions, results });
+
+                if (isSharedQuiz) {
+                    saveAttemptToLeaderboard(score, gradableQuestions);
+                }
+
+                showMessage('Answers submitted! Check your results below.', 'success');
+            }, [questions, allUserAnswers, isSharedQuiz, activeQuizId, playerName, db, userId]);
+
+            const handleCheckAnswer = useCallback(async () => {
+                const q = questions[currentQuestionIndex];
+                if (!q || revealedAnswers) return;
+
+                if (q.type === 'creative_question') { setRevealedAnswers(q.answers); return; }
+                if (q.type === 'mcq') {
+                    if (!userAnswer) { showMessage("Please select an option.", 'warning'); return; }
+                    const isCorrect = userAnswer.trim().toLowerCase() === q.correctAnswer.trim().toLowerCase();
+                    setFeedbackMessage(isCorrect ? 'Correct! Well done.' : 'Incorrect. The correct answer is shown below.');
+                    setRevealedAnswers({ answer: q.correctAnswer });
+                    return;
+                }
+                if (q.type === 'short_answer') {
+                    if (!userAnswer.trim()) { showMessage("Please type an answer.", 'warning'); return; }
+                    setIsLoading(true); setLoadingMessage('Checking Answer...');
+                    try {
+                        const langName = outputLanguage === 'bn' ? 'Bangla' : 'English';
+                        const prompt = `Analyze the user's answer for the following question. - Question: "${q.question}" - Ideal Answer: "${q.answer}" - User's Answer: "${userAnswer}". Please respond in a JSON format with two keys: "isCorrect" (boolean) and "feedback" (a brief, one-sentence explanation in ${langName}).`;
+                        const payload = { contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", responseSchema: { type: "OBJECT", properties: { "isCorrect": { "type": "BOOLEAN" }, "feedback": { "type": "STRING" } } } } };
+                        const jsonString = await callGeminiAPI(payload);
+                        const aiFeedback = JSON.parse(jsonString);
+                        setFeedbackMessage(aiFeedback.isCorrect ? 'Correct! Excellent job.' : 'Incorrect. Compare your answer with the ideal one below.');
+                        setDetailedFeedback(aiFeedback.feedback);
+                    } catch (error) {
+                        setFeedbackMessage("Couldn't verify automatically. Please compare it yourself.");
+                    } finally {
+                        setRevealedAnswers({ answer: q.answer });
+                        setIsLoading(false);
+                    }
+                }
+            }, [questions, currentQuestionIndex, userAnswer, revealedAnswers, outputLanguage]);
+
+            // Timer Management Effect
+            useEffect(() => {
+                if (timerRef.current) clearInterval(timerRef.current);
+
+                if (questions.length === 0 || allResults) {
+                    setTimeLeft(null);
+                    return;
+                }
+
+                let totalSeconds = 0;
+                if (displayMode === 'one_by_one') {
+                    const q = questions[currentQuestionIndex];
+                    if (q) {
+                        if (q.type === 'creative_question') totalSeconds = 18 * 60;
+                        else if (q.type === 'short_answer') totalSeconds = 4 * 60;
+                        else if (q.type === 'mcq') totalSeconds = 1 * 60;
+                    }
+                } else { // 'all_at_once'
+                    questions.forEach(q => {
+                        if (q.type === 'creative_question') totalSeconds += 18 * 60;
+                        else if (q.type === 'short_answer') totalSeconds += 4 * 60;
+                        else if (q.type === 'mcq') totalSeconds += 1 * 60;
+                    });
+                }
+
+                if (totalSeconds > 0) {
+                    setTimeLeft(totalSeconds);
+                    timerRef.current = setInterval(() => {
+                        setTimeLeft(prevTime => prevTime > 0 ? prevTime - 1 : 0);
+                    }, 1000);
+                } else {
+                    setTimeLeft(null);
+                }
+
+                return () => clearInterval(timerRef.current);
+            }, [questions, currentQuestionIndex, displayMode, allResults]);
+
+            // Time's Up Action Effect
+            useEffect(() => {
+                if (timeLeft === 0 && questions.length > 0) {
+                    if (displayMode === 'one_by_one' && !revealedAnswers) {
+                        showMessage('Time is up! Showing the correct answer.', 'warning');
+                        handleCheckAnswer();
+                    } else if (displayMode === 'all_at_once' && !allResults) {
+                        showMessage('Time is up! Submitting your answers.', 'warning');
+                        handleSubmitAllAnswers();
+                    }
+                }
+            }, [timeLeft, displayMode, questions, revealedAnswers, allResults, handleCheckAnswer, handleSubmitAllAnswers]);
+
+
+            const resetAll = () => {
+                setInputText(''); setQuestions([]); setUploadMode('none'); 
+                setUploadedFile(null); setPdfDoc(null); setPdfMetadata(null); 
+                setPdfPagePreviews([]); setSelectedPages({}); setImagePreviewUrl('');
+                setAllUserAnswers({}); setAllResults(null); setCurrentQuestionIndex(0);
+                setGeneratedShareId('');
+                setTimeLeft(null);
+                setIsSharedQuiz(false);
+                setActiveQuizId(null);
+            };
+
+            const generatePdfPreviews = async (pdf) => {
+                setIsLoading(true);
+                const numPages = pdf.numPages;
+                const previews = [];
+                for (let i = 1; i <= numPages; i++) {
+                    setLoadingMessage(`Generating previews... (${i}/${numPages})`);
+                    const page = await pdf.getPage(i);
+                    const viewport = page.getViewport({ scale: 0.3 });
+                    const canvas = document.createElement('canvas');
+                    canvas.height = viewport.height; canvas.width = viewport.width;
+                    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+                    previews.push(canvas.toDataURL('image/jpeg'));
+                }
+                setPdfPagePreviews(previews);
+                setIsLoading(false);
+            };
+
+            const handleFileSelection = async (files) => {
+                if (!files || files.length === 0) return;
+                resetAll();
+                const file = files[0];
+                setUploadedFile(file);
+
+                if (file.type === 'application/pdf') {
+                    setUploadMode('pdf');
+                    setIsLoading(true); setLoadingMessage('PDF তথ্য লোড করা হচ্ছে...');
+                    try {
+                        const arrayBuffer = await file.arrayBuffer();
+                        const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                        setPdfDoc(pdf);
+                        setPdfMetadata({ name: file.name, totalPages: pdf.numPages });
+                        await generatePdfPreviews(pdf);
+                    } catch (e) {
+                        showMessage('PDF ফাইলটি লোড করা যায়নি।', 'error'); resetAll();
+                    } finally { setIsLoading(false); }
+                } else if (file.type.startsWith('image/')) {
+                    setUploadMode('image');
+                    const reader = new FileReader();
+                    reader.onloadend = () => setImagePreviewUrl(reader.result);
+                    reader.readAsDataURL(file);
+                } else {
+                    showMessage('অনুগ্রহ করে একটি PDF বা Image ফাইল আপলোড করুন।', 'warning');
+                }
+            };
+            
+            const processFilesWithGemini = async () => {
+                setIsLoading(true);
+                setProgress(0);
+                let combinedText = '';
+
+                const processSingleImage = async (base64Data, mimeType) => {
+                    const prompt = "Perform OCR on this document page. Extract all text content accurately. Respond with only the transcribed text, without any additional comments or summaries.";
+                    const payload = {
+                        contents: [{
+                            parts: [
+                                { text: prompt },
+                                { inlineData: { mimeType, data: base64Data.split(',')[1] } }
+                            ]
+                        }]
+                    };
+                    return await callGeminiAPI(payload, true);
+                };
+                
+                if (uploadMode === 'pdf') {
+                    if (!pdfDoc) { showMessage('PDF not loaded.', 'error'); setIsLoading(false); return; }
+                    const pagesToProcess = Object.keys(selectedPages).filter(p => selectedPages[p]).map(p => parseInt(p, 10));
+                    if (pagesToProcess.length === 0) { showMessage('Please select pages.', 'warning'); setIsLoading(false); return; }
+                    
+                    for (let i = 0; i < pagesToProcess.length; i++) {
+                        const pageNum = pagesToProcess[i];
+                        setLoadingMessage(`AI দ্বারা পাতা ${pageNum} প্রসেস করা হচ্ছে...`);
+                        setProgress(Math.round(((i + 1) / pagesToProcess.length) * 100));
+
+                        const page = await pdfDoc.getPage(pageNum);
+                        // First, try to extract text directly from PDF metadata
+                        const textContent = await page.getTextContent();
+                        if (textContent.items.length > 10) { // Heuristic to check if text is embedded
+                            combinedText += textContent.items.map(item => item.str).join(' ') + '\n\n';
+                        } else { // Fallback to image-based OCR if minimal text found
+                            const viewport = page.getViewport({ scale: 2.0 }); // Higher scale for better OCR
+                            const canvas = document.createElement('canvas');
+                            const context = canvas.getContext('2d');
+                            canvas.height = viewport.height;
+                            canvas.width = viewport.width;
+                            await page.render({ canvasContext: context, viewport }).promise;
+                            const dataUrl = canvas.toDataURL('image/jpeg');
+                            const extractedText = await processSingleImage(dataUrl, 'image/jpeg');
+                            combinedText += extractedText + '\n\n';
+                        }
+                    }
+                } else if (uploadMode === 'image') {
+                    if (!imagePreviewUrl) { showMessage('Image not loaded.', 'error'); setIsLoading(false); return; }
+                    setLoadingMessage('AI দ্বারা ছবি প্রসেস করা হচ্ছে...');
+                    setProgress(50);
+                    const mimeType = uploadedFile.type;
+                    const extractedText = await processSingleImage(imagePreviewUrl, mimeType);
+                    combinedText = extractedText;
+                    setProgress(100);
+                }
+
+                setInputText(combinedText);
+                showMessage('Text extracted successfully with AI.', 'success');
+                setIsLoading(false);
+            };
+
+            const autoShareQuiz = async (generatedQuestions) => {
+                if (!db) {
+                    showMessage("Database connection not available.", 'error');
+                    return;
+                }
+                if (!generatedQuestions || generatedQuestions.length === 0) return;
+
+                setLoadingMessage("Generating Share ID...");
+                try {
+                    const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+                    
+                    const quizzesCollection = collection(db, `artifacts/${appId}/public/data/quizzes`);
+                    const docRef = await addDoc(quizzesCollection, {
+                        questions: generatedQuestions,
+                        createdAt: new Date().toISOString()
+                    });
+                    
+                    setGeneratedShareId(docRef.id);
+                    setActiveQuizId(docRef.id);
+                    setIsSharedQuiz(true);
+                    
+                    showMessage("Share ID generated!", 'success');
+                } catch (error) {
+                    console.error("Error sharing quiz:", error);
+                    showMessage("Failed to generate Share ID.", 'error');
+                }
+            };
+
+            const handleGenerateQA = async () => {
+                if (!inputText.trim()) { showMessage("Please upload a document first.", 'warning'); return; }
+                setIsLoading(true); setLoadingMessage('Generating Questions...'); setQuestions([]);
+                const langName = outputLanguage === 'en' ? 'English' : 'Bangla';
+                let prompt, responseSchema;
+
+                if (questionType === 'creative_question') {
+                    prompt = `As an expert teacher, generate ${numberOfQuestions} creative question (Srijonshil/CQ) sets from the text in ${langName}. Each set must have: 'uddipok', 'questions' (object with ka, kha, ga, gha), and 'answers' (object with ka, kha, ga, gha). Format as a JSON array of objects. Text: ${inputText}`;
+                    responseSchema = { type: "ARRAY", items: { type: "OBJECT", properties: { "uddipok": { "type": "STRING" }, "questions": { "type": "OBJECT", properties: { "ka": { "type": "STRING" }, "kha": { "type": "STRING" }, "ga": { "type": "STRING" }, "gha": { "type": "STRING" } } }, "answers": { "type": "OBJECT", properties: { "ka": { "type": "STRING" }, "kha": { "type": "STRING" }, "ga": { "type": "STRING" }, "gha": { "type": "STRING" } } } } } };
+                } else {
+                    const isMCQ = questionType === 'mcq';
+                    prompt = `As an expert teacher, generate ${numberOfQuestions} ${isMCQ ? 'MCQs' : 'short question-answer pairs'} from the text in ${langName}. Format as a JSON array of objects. ${isMCQ ? `Each MCQ must have 'question', 'options' (array of 4 strings), and 'correctAnswer'.` : `Each pair must have 'question' and 'answer'.`} Text: ${inputText}`;
+                    responseSchema = { type: "ARRAY", items: { type: "OBJECT", properties: isMCQ ? { "question": { "type": "STRING" }, "options": { "type": "ARRAY", "items": { "type": "STRING" } }, "correctAnswer": { "type": "STRING" } } : { "question": { "type": "STRING" }, "answer": { "type": "STRING" } } } };
+                }
+                
+                const payload = { contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", responseSchema } };
+                try {
+                    const jsonString = await callGeminiAPI(payload);
+                    const parsedQuestions = JSON.parse(jsonString);
+                    const questionsWithMetadata = parsedQuestions.map(q => ({ ...q, type: questionType, id: crypto.randomUUID(), language: outputLanguage }));
+                    setQuestions(questionsWithMetadata);
+                    showMessage("Questions generated!", 'success');
+                    await autoShareQuiz(questionsWithMetadata);
+                } catch (error) {
+                    showMessage(error.message, 'error', 6000);
+                } finally {
+                    setIsLoading(false);
+                }
+            };
+
+            const handlePageSelect = (pageNum) => {
+                setSelectedPages(prev => ({ ...prev, [pageNum]: !prev[pageNum] }));
+            };
+
+            const fileInputRef = useRef(null);
+
+            const handleLoadQuiz = async (quizId) => {
+                const finalPlayerName = playerName.trim();
+                if (!finalPlayerName) {
+                    showMessage("Please enter your name.", 'warning');
+                    return;
+                }
+                
+                setIsLoading(true); 
+                setLoadingMessage(`Loading Quiz ${quizId}...`);
+                try {
+                    const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+                    const quizDocRef = doc(db, `artifacts/${appId}/public/data/quizzes`, quizId);
+                    const docSnap = await getDoc(quizDocRef);
+
+                    if (docSnap.exists()) {
+                        const quizData = docSnap.data();
+                        resetAll();
+                        setPlayerName(finalPlayerName);
+                        setQuestions(quizData.questions || []);
+                        setDisplayMode('all_at_once');
+                        setIsSharedQuiz(true);
+                        setActiveQuizId(quizId);
+                        setGeneratedShareId(quizId); 
+                        showMessage(`Quiz ${quizId} loaded!`, 'success');
+                    } else {
+                        showMessage("Quiz with this ID not found.", 'error');
+                    }
+                } catch (error) {
+                    console.error("Error loading quiz:", error);
+                    showMessage("Failed to load the quiz.", 'error');
+                } finally {
+                    setIsLoading(false);
+                }
+            };
+
+            
+            // ----------- INTERACTIVE Q&A HANDLERS -----------
+            useEffect(() => {
+                setUserAnswer('');
+                setUserAnswersCQ({ ka: '', kha: '', ga: '', gha: '' });
+                setFeedbackMessage('');
+                setDetailedFeedback('');
+                setRevealedAnswers(null);
+                if (synthRef.current?.speaking) synthRef.current.cancel();
+                setIsSpeaking(false);
+            }, [currentQuestionIndex, questions]);
+
+            useEffect(() => {
+                setAllUserAnswers({});
+                setAllResults(null);
+            }, [displayMode, questions]);
+            
+            const handleSpeakQuestion = useCallback((text) => {
+                const synth = synthRef.current;
+                if (!synth || !text) return;
+                if (isSpeaking) { synth.cancel(); setIsSpeaking(false); return; }
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = outputLanguage === 'bn' ? 'bn-BD' : 'en-US';
+                utterance.onend = () => setIsSpeaking(false);
+                synth.speak(utterance);
+                setIsSpeaking(true);
+            }, [isSpeaking, outputLanguage]);
+
+            const handleNextQuestion = () => { if (currentQuestionIndex < questions.length - 1) setCurrentQuestionIndex(prev => prev + 1); };
+            const handlePreviousQuestion = () => { if (currentQuestionIndex > 0) setCurrentQuestionIndex(prev => prev - 1); };
+            const handleCQAnswerChange = (part, value) => setUserAnswersCQ(prev => ({ ...prev, [part]: value }));
+            const handleAllAnswersChange = (index, part, value) => {
+                setAllUserAnswers(prev => {
+                    const newAnswers = { ...prev };
+                    if (questions[index].type === 'creative_question') {
+                        if (!newAnswers[index]) newAnswers[index] = {};
+                        newAnswers[index][part] = value;
+                    } else {
+                        newAnswers[index] = value;
+                    }
+                    return newAnswers;
+                });
+            };
+
+            const resetAllAnswers = () => {
+                setAllUserAnswers({});
+                setAllResults(null);
+            };
+
+            return (
+                <div className="w-full max-w-7xl mx-auto space-y-8">
+                    {isLoading && <LoadingOverlay message={loadingMessage} progress={progress} />}
+                    <MessageBox message={message.text} type={message.type} onDismiss={() => setMessage({ text: '', type: 'info' })} />
+                    
+                    <div className="bg-white p-6 rounded-xl shadow-lg border border-gray-200">
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                             <div className="font-hind space-y-2">
+                                <label className="block text-gray-800 text-lg font-semibold">১. ডকুমেন্ট আপলোড করুন</label>
+                                {uploadMode === 'none' ? (
+                                    <div onClick={() => fileInputRef.current.click()} className="border-2 border-dashed rounded-lg p-8 text-center cursor-pointer hover:border-blue-500 flex flex-col justify-center items-center min-h-[220px]">
+                                        <input ref={fileInputRef} type="file" className="hidden" accept=".pdf,.png,.jpg,.jpeg" onChange={(e) => handleFileSelection(e.target.files)} />
+                                        <Icon name="upload_file" className="text-5xl text-gray-400"/>
+                                        <p className="mt-2"><span className="font-semibold text-blue-600">ফাইল বেছে নিন</span> (PDF/Image)</p>
+                                    </div>
+                                ) : (
+                                    <div className="border-2 border-solid bg-gray-50 rounded-lg p-4 space-y-4 min-h-[220px]">
+                                        <p className="font-semibold truncate">{uploadedFile?.name}</p>
+                                        {uploadMode === 'pdf' && (
+                                            <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 max-h-48 overflow-y-auto custom-scrollbar">
+                                                {pdfPagePreviews.map((src, i) => (
+                                                    <div key={i} onClick={() => handlePageSelect(i + 1)} className={`page-preview relative rounded-md cursor-pointer ${selectedPages[i+1] ? 'selected' : ''}`}>
+                                                        <img src={src} className="w-full h-auto rounded-sm" />
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                        {uploadMode === 'image' && (
+                                            <div className="max-h-48 overflow-y-auto custom-scrollbar">
+                                                <img src={imagePreviewUrl} className="w-auto h-full max-h-48 mx-auto rounded-md" />
+                                            </div>
+                                        )}
+                                        <div className="flex gap-2 mt-auto">
+                                            <button onClick={processFilesWithGemini} className="flex-1 bg-green-600 text-white font-bold py-2 rounded-lg">Process with AI</button>
+                                            <button onClick={resetAll} className="flex-1 bg-red-500 text-white font-bold py-2 rounded-lg">Reset</button>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="font-hind space-y-2">
+                                 <label className="block text-gray-800 text-lg font-semibold">অথবা, শেয়ার করা কুইজ লোড করুন</label>
+                                 <form onSubmit={(e) => { e.preventDefault(); handleLoadQuiz(shareIdInput.trim()); }} className="bg-gray-50 p-4 rounded-lg border flex flex-col items-stretch min-h-[220px] justify-center">
+                                     <label htmlFor="player-name-input" className="font-medium mb-1">আপনার নাম দিন</label>
+                                     <input id="player-name-input" type="text" value={playerName} onChange={(e) => setPlayerName(e.target.value)} placeholder="Enter Your Name" className="w-full p-2 border rounded-lg mb-3" required/>
+                                     <label htmlFor="share-id-input" className="font-medium mb-1">শেয়ার আইডি দিন</label>
+                                     <input id="share-id-input" type="text" value={shareIdInput} onChange={(e) => setShareIdInput(e.target.value)} placeholder="Enter Share ID" className="w-full p-2 border rounded-lg mb-3" required/>
+                                     <button type="submit" className="w-full bg-indigo-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-indigo-700">লোড করুন</button>
+                                 </form>
+                            </div>
+                        </div>
+
+                        <div className="border-t my-6"></div>
+
+                        <div className="space-y-6">
+                            <div className="font-hind">
+                                <label className="block text-gray-800 text-lg font-semibold mb-2">২. প্রশ্ন সেট করুন</label>
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                    <div>
+                                        <label className="block text-sm font-medium mb-1">প্রশ্নের সংখ্যা</label>
+                                        <input type="number" className="w-full p-2 border rounded-lg" min="1" value={numberOfQuestions} onChange={(e) => setNumberOfQuestions(e.target.value)} />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium mb-1">প্রশ্নের ধরন</label>
+                                        <select value={questionType} onChange={(e) => setQuestionType(e.target.value)} className="w-full p-2 border rounded-lg bg-white">
+                                            <option value="short_answer">সংক্ষিপ্ত প্রশ্ন</option>
+                                            <option value="creative_question">সৃজনশীল প্রশ্ন</option>
+                                            <option value="mcq">বহুনির্বাচনী</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium mb-1">ভাষা</label>
+                                        <select value={outputLanguage} onChange={(e) => setOutputLanguage(e.target.value)} className="w-full p-2 border rounded-lg bg-white">
+                                            <option value="bn">বাংলা</option>
+                                            <option value="en">English</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                            <button onClick={handleGenerateQA} className="w-full bg-blue-600 text-white font-bold py-3 rounded-lg flex items-center justify-center" disabled={isLoading || !inputText}>
+                                <Icon name="psychology" className="mr-2" /> নতুন প্রশ্ন তৈরি করুন
+                            </button>
+                        </div>
+
+                    </div>
+                    {questions.length > 0 && 
+                        <QuestionDisplay
+                            questions={questions}
+                            currentQuestionIndex={currentQuestionIndex}
+                            displayMode={displayMode}
+                            setDisplayMode={setDisplayMode}
+                            userAnswer={userAnswer}
+                            setUserAnswer={setUserAnswer}
+                            userAnswersCQ={userAnswersCQ}
+                            handleCQAnswerChange={handleCQAnswerChange}
+                            allUserAnswers={allUserAnswers}
+                            handleAllAnswersChange={handleAllAnswersChange}
+                            allResults={allResults}
+                            resetAllAnswers={resetAllAnswers}
+                            handleSubmitAllAnswers={handleSubmitAllAnswers}
+                            feedbackMessage={feedbackMessage}
+                            detailedFeedback={detailedFeedback}
+                            revealedAnswers={revealedAnswers}
+                            isLoading={isLoading}
+                            handleCheckAnswer={handleCheckAnswer}
+                            handleSpeakQuestion={handleSpeakQuestion}
+                            isSpeaking={isSpeaking}
+                            handlePreviousQuestion={handlePreviousQuestion}
+                            handleNextQuestion={handleNextQuestion}
+                            generatedShareId={generatedShareId}
+                            timeLeft={timeLeft}
+                            showMessage={showMessage}
+                        />
+                    }
+                    {isSharedQuiz && activeQuizId && (
+                        <Leaderboard db={db} quizId={activeQuizId} />
+                    )}
+                </div>
+            );
+        };
+
+        // ######################################################################
+        // # Main App Component
+        // ######################################################################
+        const App = () => {
+            const [isAuthReady, setIsAuthReady] = useState(false);
+            const [userId, setUserId] = useState(null);
+            const [db, setDb] = useState(null);
+
+            useEffect(() => {
+                try {
+                    const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+                    if (!firebaseConfig) { console.warn("Firebase config not found."); setIsAuthReady(true); return; }
+                    const app = initializeApp(firebaseConfig);
+                    const auth = getAuth(app);
+                    setDb(getFirestore(app)); // Initialize Firestore
+
+                    onAuthStateChanged(auth, async (user) => {
+                        if (user) {
+                            setUserId(user.uid);
+                        } else {
+                            const token = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+                            try {
+                                if (token) await signInWithCustomToken(auth, token); else await signInAnonymously(auth);
+                            } catch (authError) {
+                                console.error("Authentication failed:", authError);
+                            }
+                        }
+                        setIsAuthReady(true);
+                    });
+                } catch (error) {
+                    console.error("Firebase init failed:", error); setIsAuthReady(true);
+                }
+            }, []);
+
+            if (!isAuthReady) return <LoadingOverlay message="Initializing Application..." />;
+
+            return (
+                <div className="min-h-screen flex flex-col font-hind">
+                    <header className="bg-white shadow-md p-4 flex justify-center items-center sticky top-0 z-30">
+                        <div className="flex items-center gap-3">
+                             <Icon name="quiz" className="text-3xl text-blue-600"/>
+                            <h1 className="text-3xl font-bold text-gray-800">EduGenius <span className="font-hind text-blue-600 font-normal">| প্রশ্ন জেনারেটর</span></h1>
+                        </div>
+                    </header>
+                    
+                    <main className="flex-grow p-4 md:p-8 flex flex-col items-center">
+                        <QuestionGenerator db={db} userId={userId} />
+                    </main>
+                    
+                    <footer className="bg-gray-800 text-white text-center p-4 mt-8">
+                        <p>&copy; {new Date().getFullYear()} EduGenius. Concept by Shimul, Built with Google AI.</p>
+                        {userId && <p className="text-xs text-gray-400 mt-1">Session ID: {userId}</p>}
+                    </footer>
+                </div>
+            );
+        };
+
+        window.onload = () => {
+            if (typeof pdfjsLib !== 'undefined') {
+                pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+                ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+            } else {
+                document.getElementById('root').innerHTML = `<div class="p-8 text-center text-red-600">Error: PDF.js library failed to load.</div>`;
+            }
+        };
+    </script>
+</body>
+</html>
+
